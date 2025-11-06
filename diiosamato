@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Estrattore tracklist — incolla innerHTML</title>
+<style>
+  body{font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial; padding:20px; max-width:900px}
+  textarea{width:100%; box-sizing:border-box; padding:8px; font-family:monospace}
+  .small{font-size:0.9em; color:#666}
+  button{padding:8px 12px; margin-right:8px; margin-top:8px}
+  #paste{height:260px}
+  #out{height:260px}
+</style>
+</head>
+<body>
+  <h1>Estrattore tracklist — incolla innerHTML</h1>
+  <p class="small">Metodo consigliato: in Apple Music apri Ispeziona elemento, seleziona la parte della tabella con le tracce, tasto destro → Copy → Copy innerHTML. Incolla qui sotto e premi "Estrai". Il risultato sarà solo testo pronto da copiare.</p>
+
+  <label for="paste"><strong>1) Incolla innerHTML</strong></label>
+  <textarea id="paste" placeholder="Incolla qui l'innerHTML copiato dall'ispeziona elemento..."></textarea>
+  <div>
+    <button id="parseBtn">Estrai</button>
+    <button id="clearBtn">Pulisci</button>
+    <button id="copyBtn">Copia output</button>
+  </div>
+
+  <h2>Testo estratto</h2>
+  <textarea id="out" readonly placeholder="I titoli appariranno qui..."></textarea>
+
+<script>
+const pasteArea = document.getElementById('paste');
+const out = document.getElementById('out');
+const parseBtn = document.getElementById('parseBtn');
+const clearBtn = document.getElementById('clearBtn');
+const copyBtn = document.getElementById('copyBtn');
+
+function extractTextNodes(node){
+  const texts = [];
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null, false);
+  let n;
+  while(n = walker.nextNode()){
+    const t = n.textContent.replace(/\u00A0/g,' ').trim();
+    if(!t) continue;
+    if(/^[-\d:\.\s()]+$/.test(t)) continue;
+    texts.push(t);
+  }
+  return texts;
+}
+
+function cleanLines(lines){
+  return lines
+    .map(s => s.replace(/\s+/g,' ').trim())
+    .map(s => s.replace(/^\d+\.?\s*/,'').trim())
+    .map(s => s.replace(/\s*[-—–]\s*\d{1,2}:\d{2}(\.\d+)?$/,'').trim())
+    .filter(s => s && s.length < 200);
+}
+
+function parseFromInnerHTML(html){
+  const normalized = html.replace(/<br\s*\/?>/gi,'\n');
+  const doc = new DOMParser().parseFromString(normalized, 'text/html');
+
+  const selectors = ['.songs-list-row__song-name','[data-test-song-name]','.song-name','.track-name','li','tr','td'];
+  let collected = [];
+
+  for(const sel of selectors){
+    const nodes = doc.querySelectorAll(sel);
+    if(nodes && nodes.length){
+      nodes.forEach(n => {
+        const t = n.textContent.replace(/\s+/g,' ').trim();
+        if(t) collected.push(t);
+      });
+      if(collected.length >= 2) break;
+    }
+  }
+
+  if(collected.length === 0){
+    collected = extractTextNodes(doc.body);
+  }
+
+  const parts = [];
+  collected.forEach(s => s.split(/\r?\n/).forEach(p => { const q = p.trim(); if(q) parts.push(q); }));
+
+  const cleaned = cleanLines(parts);
+  const seen = new Set();
+  const outList = [];
+  for(const l of cleaned){ if(!seen.has(l)){ seen.add(l); outList.push(l); } }
+  return outList;
+}
+
+parseBtn.addEventListener('click', ()=>{
+  const raw = pasteArea.value.trim();
+  if(!raw){ out.value = ''; alert("Incolla prima l'innerHTML."); return; }
+  try{
+    const list = parseFromInnerHTML(raw);
+    out.value = list.join('\n');
+  }catch(e){
+    out.value = '';
+    alert('Errore nel parsing: '+(e.message||e));
+  }
+});
+
+clearBtn.addEventListener('click', ()=>{ pasteArea.value=''; out.value=''; });
+
+copyBtn.addEventListener('click', async ()=>{
+  if(!out.value) return alert('Nessun testo da copiare.');
+  try{ await navigator.clipboard.writeText(out.value); alert('Copiato negli appunti.'); }
+  catch(e){ alert('Copia fallita: '+(e.message||e)); }
+});
+</script>
+</body>
+</html>
